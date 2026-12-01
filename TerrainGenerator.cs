@@ -7,7 +7,7 @@ public enum Biome
 
 public struct TerrainSample
 {
-	public double Height, Temperature, Moisture;
+	public double Height, WaterLevel, Temperature, Moisture, Tint;
 	public Biome Biome;
 }
 
@@ -22,12 +22,17 @@ public static class TerrainGenerator
 	public const float HillHeight = 250f;
 	public const float DuneHeight = 25f;
 	public const float DetailHeight = 6f;
+	public const float MoundHeight = 1.5f;
+	public const float BumpHeight = 0.25f;
+	public const float GrainHeight = 0.04f;
 
 	private const float BeachHeight = 4f;
+	private const float LakeRimHeight = 3f;
 	private const float SeaThreshold = 0.1f;
 	private const float SnowTemperature = 0.15f;
 	private const float RockHeight = 3500f;
 	private const float LapseRate = 1f / MountainHeight;
+	private const float BiomeJitterAmount = 0.05f;
 
 	// noise is sampled on the unit sphere, so features are about Radius / frequency wide (1000 is ~6 km)
 	private static readonly FastNoiseLite Continents = Make(1, 0.9f, FastNoiseLite.FractalTypeEnum.Fbm, 6);
@@ -41,29 +46,40 @@ public static class TerrainGenerator
 	private static readonly FastNoiseLite Hills = Make(4, 1500f, FastNoiseLite.FractalTypeEnum.Fbm, 5);
 	private static readonly FastNoiseLite Dunes = Make(10, 25000f, FastNoiseLite.FractalTypeEnum.Ridged, 2);
 	private static readonly FastNoiseLite Detail = Make(11, 20000f, FastNoiseLite.FractalTypeEnum.Fbm, 3);
+	private static readonly FastNoiseLite Mounds = Make(12, Wavelength(25), FastNoiseLite.FractalTypeEnum.Fbm, 3);
+	private static readonly FastNoiseLite Bumps = Make(13, Wavelength(3), FastNoiseLite.FractalTypeEnum.Fbm, 3);
+	private static readonly FastNoiseLite Grain = Make(14, Wavelength(0.5), FastNoiseLite.FractalTypeEnum.Fbm, 2);
+	private static readonly FastNoiseLite TintNoise = Make(15, Wavelength(200), FastNoiseLite.FractalTypeEnum.Fbm, 5);
+	private static readonly FastNoiseLite BiomeJitter = Make(16, Wavelength(30000), FastNoiseLite.FractalTypeEnum.Fbm, 7);
 
 	private static FastNoiseLite Make(int seed, float frequency, FastNoiseLite.FractalTypeEnum fractal, int octaves)
 	{
 		return new FastNoiseLite { Seed = seed, Frequency = frequency, FractalType = fractal, FractalOctaves = octaves };
 	}
 
+	// frequency for features about this many meters wide
+	private static float Wavelength(double meters) => (float) (PlanetGenerator.Radius / meters);
+
 	public static TerrainSample Sample(Vector3 dir)
 	{
 		double climate = 1 - dir.Y * dir.Y + TemperatureNoise.GetNoise3Dv(dir) * 0.15f;
 		double moisture = MoistureNoise.GetNoise3Dv(dir) * 0.5f + 0.5f;
-		double height = GetHeight(dir, climate, moisture);
+		double height = GetHeight(dir, climate, moisture, out double waterLevel);
 		double temperature = climate - Mathf.Max(height, 0) * LapseRate;
 
+		double jitter = BiomeJitter.GetNoise3Dv(dir) * BiomeJitterAmount;
 		return new TerrainSample
 		{
 			Height = height,
+			WaterLevel = waterLevel,
 			Temperature = temperature,
 			Moisture = moisture,
-			Biome = GetBiome(height, temperature, moisture)
+			Tint = TintNoise.GetNoise3Dv(dir),
+			Biome = GetBiome(height, waterLevel, temperature + jitter, moisture - jitter)
 		};
 	}
 
-	private static double GetHeight(Vector3 dir, double temperature, double moisture)
+	private static double GetHeight(Vector3 dir, double temperature, double moisture, out double waterLevel)
 	{
 		double land = Continents.GetNoise3Dv(dir) - SeaThreshold;
 		double inland = Mathf.SmoothStep(0f, 0.2f, land);
@@ -79,6 +95,9 @@ public static class TerrainGenerator
 			height = PlainsHeight * t * (2 - t);
 		}
 
+		// lakes sit at the regional height, before mountains and local terrain
+		double baseLevel = height;
+
 		double mountain = Mathf.SmoothStep(0.15f, 0.45f, MountainMask.GetNoise3Dv(dir)) * inland;
 		double ridge = Ridges.GetNoise3Dv(dir) * 0.5f + 0.5f;
 		height += mountain * ridge * ridge * MountainHeight;
@@ -88,28 +107,43 @@ public static class TerrainGenerator
 		double cold = 1 - Mathf.SmoothStep(0.3f, 0.5f, temperature);
 		double hot = Mathf.SmoothStep(0.55f, 0.7f, temperature);
 		double dry = 1 - Mathf.SmoothStep(0.25f, 0.4f, moisture);
+		double sand = dry * hot;
 
 		double crag = Crags.GetNoise3Dv(dir) * 0.5f + 0.5f;
 		double cragMask = Mathf.Clamp(rough * (0.4f + cold) + mountain, 0, 1);
 		double dune = Dunes.GetNoise3Dv(dir) * 0.5f + 0.5f;
 
+		// meter and centimeter scale ground, smoother on sand
+		double ground = Mounds.GetNoise3Dv(dir) * MoundHeight
+			+ Bumps.GetNoise3Dv(dir) * BumpHeight
+			+ Grain.GetNoise3Dv(dir) * GrainHeight;
+
 		double local = Hills.GetNoise3Dv(dir) * HillHeight * Mathf.Lerp(0.15f, 1f, moisture * 0.6f + rough * 0.4f)
 			+ crag * crag * CragHeight * cragMask
-			+ dune * DuneHeight * dry * hot
-			+ Detail.GetNoise3Dv(dir) * DetailHeight * (1 + rough * 2);
+			+ dune * DuneHeight * sand
+			+ Detail.GetNoise3Dv(dir) * DetailHeight * (1 + rough * 2)
+			+ ground * (0.5f + rough) * (1 - sand * 0.7f);
 
 		// fades out offshore so coasts get islands but the open ocean stays smooth
 		height += local * Mathf.SmoothStep(-0.02f, 0.05f, land);
 
-		double lake = Mathf.SmoothStep(0.35f, 0.45f, Lakes.GetNoise3Dv(dir)) * Mathf.SmoothStep(0.15f, 0.3f, land) * (1 - mountain);
-		return Mathf.Lerp(height, -LakeDepth, lake);
+		// a raised rim keeps the lake from spilling into nearby valleys, then the bed is carved below the water
+		double lakeNoise = Lakes.GetNoise3Dv(dir);
+		double lakeArea = Mathf.SmoothStep(0.15f, 0.3f, land) * (1 - mountain);
+		double rim = Mathf.SmoothStep(0.25f, 0.33f, lakeNoise) * lakeArea;
+		double lake = Mathf.SmoothStep(0.35f, 0.45f, lakeNoise) * lakeArea;
+		height = Mathf.Lerp(height, Mathf.Max(height, baseLevel + LakeRimHeight), rim);
+		height = Mathf.Lerp(height, baseLevel - LakeDepth, lake);
+
+		waterLevel = lake > 0 ? baseLevel : 0;
+		return height;
 	}
 
-	private static Biome GetBiome(double height, double temperature, double moisture)
+	private static Biome GetBiome(double height, double waterLevel, double temperature, double moisture)
 	{
+		if (height < waterLevel) return Biome.Water;
 		if (temperature < SnowTemperature) return Biome.Snow;
-		if (height < 0) return Biome.Water;
-		if (height < BeachHeight) return Biome.Beach;
+		if (height < waterLevel + BeachHeight) return Biome.Beach;
 		if (height > RockHeight) return Biome.Rock;
 
 		if (temperature < 0.35f) return moisture < 0.4f ? Biome.Tundra : Biome.Taiga;
@@ -118,11 +152,17 @@ public static class TerrainGenerator
 		return moisture < 0.6f ? Biome.Savanna : Biome.Rainforest;
 	}
 
-	public static Color GetColor(TerrainSample sample)
+	// slope is 0 on flat ground and 1 on a vertical wall
+	public static Color GetColor(TerrainSample sample, double slope)
 	{
-		return sample.Biome switch
+		if (sample.Biome == Biome.Water)
 		{
-			Biome.Water => new Color(0.2f, 0.5f, 0.8f).Lerp(new Color(0.05f, 0.15f, 0.4f), (float) Mathf.Clamp(-sample.Height / OceanDepth, 0, 1)),
+			float depth = (float) Mathf.Clamp((sample.WaterLevel - sample.Height) / 50, 0, 1);
+			return new Color(0.6f, 0.55f, 0.4f).Lerp(new Color(0.25f, 0.24f, 0.2f), depth);
+		}
+
+		var color = sample.Biome switch
+		{
 			Biome.Beach => new Color(0.85f, 0.8f, 0.55f),
 			Biome.Desert => new Color(0.9f, 0.75f, 0.45f),
 			Biome.Savanna => new Color(0.65f, 0.65f, 0.3f),
@@ -134,5 +174,10 @@ public static class TerrainGenerator
 			Biome.Snow => new Color(0.95f, 0.97f, 1f),
 			_ => new Color(0.45f, 0.42f, 0.4f)
 		};
+
+		color *= 1 + (float) sample.Tint * 0.15f;
+		color = color.Lerp(new Color(0.4f, 0.36f, 0.32f), Mathf.SmoothStep(0.25f, 0.45f, (float) slope));
+		color.A = 1;
+		return color;
 	}
 }

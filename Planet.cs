@@ -39,6 +39,13 @@ public partial class Planet : Node3D
 		return Position.DistanceTo(playerPos) - GetRadius();
 	}
 	
+	public bool IsUnderwater(Vector3 pos)
+	{
+		// water is never above the plains, so skip the terrain sample when higher
+		double altitude = GetAltitude(pos);
+		return altitude < TerrainGenerator.PlainsHeight && altitude < TerrainGenerator.Sample((pos - Position).Normalized()).WaterLevel;
+	}
+
 	public double GetAtmosphereEffect(Vector3 playerPos)
 	{
 		double altitude = GetAltitude(playerPos);

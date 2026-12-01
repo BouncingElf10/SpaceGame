@@ -5,6 +5,7 @@ public partial class Player : CharacterBody3D
 {
 	public const float Drag = 0.995f;
 	public const float AtmosphereDrag = 4f;
+	public const float WaterDrag = 10f;
 	public const float MovementSpeed = 10f;
 	public const float SpeedPerAltitude = 0.02f;
 	public const float SpeedUpMultiplier = 200f;
@@ -80,7 +81,8 @@ public partial class Player : CharacterBody3D
 			speed *= SpeedUpMultiplier;
 		}
 
-		Velocity = Velocity * Drag * (1f - atmosphere * AtmosphereDrag * dt) +
+		double drag = atmosphere * AtmosphereDrag + (planet.IsUnderwater(Position) ? WaterDrag : 0);
+		Velocity = Velocity * Drag * (1f - drag * dt) +
 		           Basis * thrust.LimitLength() * speed * (float)delta + planet.GetGravityVector(Position) * dt;
 		MoveAndSlide();
 	}
