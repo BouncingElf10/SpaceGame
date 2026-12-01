@@ -12,15 +12,15 @@ uniform vec3 deep_color : source_color = vec3(0.01, 0.06, 0.16);
 // how much light is absorbed per meter of water
 uniform float absorption = 0.12;
 uniform float foam_depth = 0.25;
-
-// tile position inside the wave period, so the waves line up across tiles
-instance uniform vec3 tile_offset;
+// foam only shows up close, from far away it turns into a white outline
+uniform float foam_fade = 150.0;
 
 varying vec3 coord;
 varying vec3 up;
 
 void vertex() {
-	coord = VERTEX + tile_offset;
+	// UV and UV2.x hold the tile's position inside the wave period, so the waves line up across tiles
+	coord = VERTEX + vec3(UV, UV2.x);
 	up = NORMAL;
 }
 
@@ -51,7 +51,7 @@ void fragment() {
 
 	float clear = exp(-thickness * absorption);
 	vec3 color = mix(deep_color, shallow_color, clear);
-	float foam = 1.0 - smoothstep(0.0, foam_depth, thickness);
+	float foam = (1.0 - smoothstep(0.0, foam_depth, thickness)) * (1.0 - smoothstep(foam_fade * 0.5, foam_fade, dist));
 
 	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 5.0);
 	ALBEDO = mix(color, vec3(0.9), foam * 0.7);

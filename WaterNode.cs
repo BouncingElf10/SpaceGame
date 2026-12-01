@@ -1,4 +1,6 @@
 using Godot;
+using Godot.Collections;
+using System.Linq;
 
 // sea and lake surface, drawn wherever the water level is above the terrain
 public class WaterNode : QuadNode
@@ -37,6 +39,8 @@ public class WaterNode : QuadNode
 
 	protected override Material Material => WaterMaterial;
 
+	protected override bool HasSkirts => false;
+
 	protected override bool HasSurface(TerrainSample[] samples)
 	{
 		foreach (var sample in samples)
@@ -47,10 +51,11 @@ public class WaterNode : QuadNode
 		return false;
 	}
 
-	protected override void OnMeshCreated(MeshInstance3D mesh)
+	// the tile's offset into the wave period, the same on every vertex
+	protected override void AddArrays(Array arrays, int vertexCount)
 	{
-		var offset = new Vector3(Mod(Center.X), Mod(Center.Y), Mod(Center.Z));
-		mesh.SetInstanceShaderParameter("tile_offset", offset);
+		arrays[(int) Mesh.ArrayType.TexUV] = Enumerable.Repeat(new Vector2((float) Mod(Center.X), (float) Mod(Center.Y)), vertexCount).ToArray();
+		arrays[(int) Mesh.ArrayType.TexUV2] = Enumerable.Repeat(new Vector2((float) Mod(Center.Z), 0), vertexCount).ToArray();
 	}
 
 	private static double Mod(double value) => value - Mathf.Floor(value / WavePeriod) * WavePeriod;

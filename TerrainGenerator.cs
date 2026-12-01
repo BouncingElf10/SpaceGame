@@ -27,7 +27,7 @@ public static class TerrainGenerator
 	public const float GrainHeight = 0.04f;
 
 	private const float BeachHeight = 4f;
-	private const float LakeRimHeight = 3f;
+	private const float LakeRimHeight = 6f;
 	private const float SeaThreshold = 0.1f;
 	private const float SnowTemperature = 0.15f;
 	private const float RockHeight = 3500f;
@@ -64,7 +64,7 @@ public static class TerrainGenerator
 	{
 		double climate = 1 - dir.Y * dir.Y + TemperatureNoise.GetNoise3Dv(dir) * 0.15f;
 		double moisture = MoistureNoise.GetNoise3Dv(dir) * 0.5f + 0.5f;
-		double height = GetHeight(dir, climate, moisture, out double waterLevel);
+		double height = GetHeight(dir, climate, moisture, out double waterLevel, out double shoreLevel);
 		double temperature = climate - Mathf.Max(height, 0) * LapseRate;
 
 		double jitter = BiomeJitter.GetNoise3Dv(dir) * BiomeJitterAmount;
@@ -75,11 +75,11 @@ public static class TerrainGenerator
 			Temperature = temperature,
 			Moisture = moisture,
 			Tint = TintNoise.GetNoise3Dv(dir),
-			Biome = GetBiome(height, waterLevel, temperature + jitter, moisture - jitter)
+			Biome = GetBiome(height, waterLevel, shoreLevel, temperature + jitter, moisture - jitter)
 		};
 	}
 
-	private static double GetHeight(Vector3 dir, double temperature, double moisture, out double waterLevel)
+	private static double GetHeight(Vector3 dir, double temperature, double moisture, out double waterLevel, out double shoreLevel)
 	{
 		double land = Continents.GetNoise3Dv(dir) - SeaThreshold;
 		double inland = Mathf.SmoothStep(0f, 0.2f, land);
@@ -131,19 +131,26 @@ public static class TerrainGenerator
 		double lakeNoise = Lakes.GetNoise3Dv(dir);
 		double lakeArea = Mathf.SmoothStep(0.15f, 0.3f, land) * (1 - mountain);
 		double rim = Mathf.SmoothStep(0.25f, 0.33f, lakeNoise) * lakeArea;
-		double lake = Mathf.SmoothStep(0.35f, 0.45f, lakeNoise) * lakeArea;
+		double lake = Mathf.SmoothStep(0.35f, 0.37f, lakeNoise) * lakeArea;
 		height = Mathf.Lerp(height, Mathf.Max(height, baseLevel + LakeRimHeight), rim);
 		height = Mathf.Lerp(height, baseLevel - LakeDepth, lake);
 
-		waterLevel = lake > 0 ? baseLevel : 0;
+		// around lakes the water level follows just under the ground instead of dropping to sea level,
+		// so coarse LOD water doesn't slope down through the lake edge
+		shoreLevel = lake > 0 ? baseLevel : 0;
+		if (rim > 0)
+			waterLevel = lake > 0 && height < baseLevel ? baseLevel : Mathf.Min(height - 1, baseLevel);
+		else
+			waterLevel = 0;
 		return height;
 	}
 
-	private static Biome GetBiome(double height, double waterLevel, double temperature, double moisture)
+	// shoreLevel is the lake or sea surface nearby, waterLevel can sit just under dry ground
+	private static Biome GetBiome(double height, double waterLevel, double shoreLevel, double temperature, double moisture)
 	{
 		if (height < waterLevel) return Biome.Water;
 		if (temperature < SnowTemperature) return Biome.Snow;
-		if (height < waterLevel + BeachHeight) return Biome.Beach;
+		if (height < shoreLevel + BeachHeight) return Biome.Beach;
 		if (height > RockHeight) return Biome.Rock;
 
 		if (temperature < 0.35f) return moisture < 0.4f ? Biome.Tundra : Biome.Taiga;

@@ -12,7 +12,7 @@ public partial class PlanetGenerator : StaticBody3D
 	private const float SpawnClearance = 5f;
 
 	// a forest by a lake
-	private static readonly Vector3 SpawnDirection = new Vector3(-0.637157, -0.766044, 0.084893).Normalized();
+	private static readonly Vector3 SpawnDirection = new Vector3(-0.634606, -0.763232, 0.121456).Normalized();
 
 	public readonly ConcurrentQueue<QuadNode> Built = new();
 	public readonly ConcurrentQueue<TerrainNode> BuiltShapes = new();

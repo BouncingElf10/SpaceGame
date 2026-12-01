@@ -2,17 +2,19 @@
 
 [ext_resource type="PackedScene" uid="uid://dqflopox7uhp7" path="res://player.tscn" id="1_ig7tw"]
 [ext_resource type="PackedScene" uid="uid://dh5qg3ly7ppbu" path="res://planet.tscn" id="2_0xm2m"]
+[ext_resource type="Shader" path="res://Shaders/sky.gdshader" id="3_sky"]
 
-[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_7dm0k"]
-sky_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
-ground_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
+shader = ExtResource("3_sky")
 
 [sub_resource type="Sky" id="Sky_ig7tw"]
-sky_material = SubResource("ProceduralSkyMaterial_7dm0k")
+sky_material = SubResource("ShaderMaterial_sky")
+process_mode = 2
 
 [sub_resource type="Environment" id="Environment_0xm2m"]
 background_mode = 2
 sky = SubResource("Sky_ig7tw")
+tonemap_mode = 4
 glow_enabled = true
 
 [node name="Main" type="Node3D" unique_id=918839566]
@@ -21,7 +23,7 @@ glow_enabled = true
 environment = SubResource("Environment_0xm2m")
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=572148736]
-transform = Transform3D(-0.8660254, -0.43301278, 0.25, 0, 0.49999997, 0.86602545, -0.50000006, 0.75, -0.43301266, 0, 0, 0)
+transform = Transform3D(0.99365, 0.093371, 0.062776, 0, 0.55795, -0.829875, -0.112512, 0.824605, 0.554407, 0, 0, 0)
 shadow_enabled = true
 
 [node name="Player" parent="." unique_id=295273794 instance=ExtResource("1_ig7tw")]

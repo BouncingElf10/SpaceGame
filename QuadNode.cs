@@ -63,6 +63,9 @@ public abstract class QuadNode
 
 	protected abstract Material Material { get; }
 
+	// skirts hide cracks between LOD levels, but show through see-through surfaces
+	protected virtual bool HasSkirts => true;
+
 	// keeps Verts and Indices after upload, for colliders
 	protected virtual bool KeepsGeometry => false;
 
@@ -72,8 +75,8 @@ public abstract class QuadNode
 	// worker thread, after the mesh data is ready
 	protected virtual void OnBuilt() {}
 
-	// main thread, before the mesh is added
-	protected virtual void OnMeshCreated(MeshInstance3D mesh) {}
+	// main thread, extra vertex data for the mesh
+	protected virtual void AddArrays(Array arrays, int vertexCount) {}
 
 	// main thread, after the mesh is added
 	protected virtual void OnUploaded() {}
@@ -188,6 +191,9 @@ public abstract class QuadNode
 			}
 		}
 
+		if (!HasSkirts)
+			indices = indices[..GridIndexCount];
+
 		Verts = verts;
 		_normals = normals;
 		_colors = colors;
@@ -208,11 +214,11 @@ public abstract class QuadNode
 			arrays[(int) Mesh.ArrayType.Normal] = _normals;
 			arrays[(int) Mesh.ArrayType.Color] = _colors;
 			arrays[(int) Mesh.ArrayType.Index] = Indices;
+			AddArrays(arrays, Verts.Length);
 
 			var mesh = new ArrayMesh();
 			mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
 			_mesh = new MeshInstance3D { Mesh = mesh, MaterialOverride = Material, Position = Center, Visible = false };
-			OnMeshCreated(_mesh);
 			Gen.AddChild(_mesh);
 		}
 
