@@ -6,8 +6,8 @@ public class QuadNode
 {
 	private const float SplitRange = 3f;
 	private const float MergeRange = 3.6f;
-	private const float ColliderRange = 0.01f;
-	private const int ColliderDepth = 7;
+	private const float ColliderRange = 20f;
+	private const int ColliderDepth = 17;
 	private const float SkirtDepth = 0.1f;
 	
 	private static readonly int[][] Faces =
@@ -20,11 +20,12 @@ public class QuadNode
 		new[] { 0, 0, -1, 0, 1, 0, 1, 0, 0 }
 	};
 
-	private static readonly StandardMaterial3D Material = new() { ShadingMode = BaseMaterial3D.ShadingModeEnum.PerVertex, AlbedoColor = Colors.White };
+	private static readonly StandardMaterial3D Material = new() { ShadingMode = BaseMaterial3D.ShadingModeEnum.PerVertex, AlbedoColor = Colors.White, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true };
 
 	private readonly PlanetGenerator _gen;
 	private readonly int _face, _level, _x, _y;
 	private readonly double _size;
+	private readonly float _span;
 	private readonly double _cx, _cy, _cz;
 	private readonly Vector3 _center;
 
@@ -34,9 +35,10 @@ public class QuadNode
 	private bool _colliding;
 	private volatile bool _dead;
 	private long _task;
-	private float _radius;
+	private double _radius;
 
 	private Vector3[] _verts, _normals, _faces;
+	private Color[] _colors;
 	private int[] _indices;
 	private int _gridIndexCount;
 
@@ -48,19 +50,20 @@ public class QuadNode
 		_x = x;
 		_y = y;
 		_size = 2.0 / (1 << level);
+		_span = (float) (_size * PlanetGenerator.Radius);
 
-		var c = Surface(-1 + (x + 0.5) * _size, -1 + (y + 0.5) * _size);
+		var c = Surface(-1 + (x + 0.5) * _size, -1 + (y + 0.5) * _size, out _);
 		_cx = c.X;
 		_cy = c.Y;
 		_cz = c.Z;
-		_center = new Vector3((float) c.X, (float) c.Y, (float) c.Z);
+		_center = new Vector3(c.X, c.Y, c.Z);
 
 		_task = WorkerThreadPool.AddTask(Callable.From(Build));
 	}
 
 	public bool HasMesh => _mesh != null;
 	
-	private (double X, double Y, double Z) Surface(double u, double v)
+	private (double X, double Y, double Z) Surface(double u, double v, out Color color)
 	{
 		var b = Faces[_face];
 		double x = b[0] + b[3] * u + b[6] * v;
@@ -71,7 +74,10 @@ public class QuadNode
 		y *= inv;
 		z *= inv;
 
-		double r = PlanetGenerator.Radius + PlanetGenerator.Height(new Vector3((float) x, (float) y, (float) z));
+		var sample = TerrainGenerator.Sample(new Vector3((float) x, (float) y, (float) z));
+		color = TerrainGenerator.GetColor(sample);
+
+		double r = PlanetGenerator.Radius + sample.Height;
 		return (x * r, y * r, z * r);
 	}
 	
@@ -81,26 +87,29 @@ public class QuadNode
 		double step = _size / n, u0 = -1 + _x * _size, v0 = -1 + _y * _size;
 		
 		var grid = new Vector3[m * m];
+		var gridColors = new Color[m * m];
 		for (int j = 0; j < m; j++)
 		{
 			for (int i = 0; i < m; i++)
 			{
-				var p = Surface(u0 + (i - 1) * step, v0 + (j - 1) * step);
-				grid[j * m + i] = new Vector3((float) (p.X - _cx), (float) (p.Y - _cy), (float) (p.Z - _cz));
+				var p = Surface(u0 + (i - 1) * step, v0 + (j - 1) * step, out gridColors[j * m + i]);
+				grid[j * m + i] = new Vector3(p.X - _cx, p.Y - _cy, p.Z - _cz);
 			}
 		}
 
 		var verts = new Vector3[w * w + 4 * w];
 		var normals = new Vector3[verts.Length];
+		var colors = new Color[verts.Length];
 		var indices = new int[n * n * 6 + 4 * n * 6];
 
-		float radius = 0;
+		double radius = 0;
 		for (int j = 0; j < w; j++)
 		{
 			for (int i = 0; i < w; i++)
 			{
 				int g = (j + 1) * m + i + 1;
 				verts[j * w + i] = grid[g];
+				colors[j * w + i] = gridColors[g];
 				normals[j * w + i] = (grid[g + 1] - grid[g - 1]).Cross(grid[g + m] - grid[g - m]).Normalized();
 				radius = Mathf.Max(radius, grid[g].Length());
 			}
@@ -122,7 +131,7 @@ public class QuadNode
 		}
 		_gridIndexCount = t;
 		
-		float drop = (float) (_size * SkirtDepth);
+		float drop = _span * SkirtDepth;
 		int s = w * w, prev = 0;
 		for (int e = 0; e < 4; e++)
 		{
@@ -131,6 +140,7 @@ public class QuadNode
 				int src = e switch { 0 => k, 1 => k * w + n, 2 => n * w + n - k, _ => (n - k) * w };
 				verts[s] = verts[src] - (verts[src] + _center).Normalized() * drop;
 				normals[s] = normals[src];
+				colors[s] = colors[src];
 
 				if (k > 0)
 				{
@@ -149,6 +159,7 @@ public class QuadNode
 
 		_verts = verts;
 		_normals = normals;
+		_colors = colors;
 		_indices = indices;
 		_radius = radius;
 		_gen.Built.Enqueue(this);
@@ -158,7 +169,7 @@ public class QuadNode
 	{
 		var faces = new Vector3[_gridIndexCount];
 		for (int i = 0; i < faces.Length; i++)
-			faces[i] = _verts[_indices[i]] / (float) _size;
+			faces[i] = _verts[_indices[i]];
 
 		_faces = faces;
 		_gen.BuiltShapes.Enqueue(this);
@@ -173,11 +184,13 @@ public class QuadNode
 		arrays.Resize((int) Mesh.ArrayType.Max);
 		arrays[(int) Mesh.ArrayType.Vertex] = _verts;
 		arrays[(int) Mesh.ArrayType.Normal] = _normals;
+		arrays[(int) Mesh.ArrayType.Color] = _colors;
 		arrays[(int) Mesh.ArrayType.Index] = _indices;
 
 		var mesh = new ArrayMesh();
 		mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
 		_normals = null;
+		_colors = null;
 		if (_level != ColliderDepth)
 		{
 			_verts = null;
@@ -193,7 +206,7 @@ public class QuadNode
 		WorkerThreadPool.WaitForTaskCompletion(_task);
 		if (_dead) return;
 
-		_collider = new CollisionShape3D { Shape = new ConcavePolygonShape3D { Data = _faces }, Position = _center, Scale = Vector3.One * (float) _size };
+		_collider = new CollisionShape3D { Shape = new ConcavePolygonShape3D { Data = _faces }, Position = _center };
 		_gen.AddChild(_collider);
 		_faces = null;
 		_colliding = false;
@@ -203,10 +216,10 @@ public class QuadNode
 	{
 		if (_mesh == null) return;
 
-		float dist = Distance(cam);
-		if (_kids == null && _level < PlanetGenerator.MaxDepth && dist < _size * SplitRange)
+		double dist = Distance(cam);
+		if (_kids == null && _level < PlanetGenerator.MaxDepth && dist < _span * SplitRange)
 			Split();
-		else if (_kids != null && dist > _size * MergeRange)
+		else if (_kids != null && dist > _span * MergeRange)
 			Merge();
 
 		bool covered = _kids != null && _kids.All(k => k.HasMesh);
@@ -222,9 +235,9 @@ public class QuadNode
 			UpdateCollider(Distance(player));
 	}
 
-	private float Distance(Vector3 point) => Mathf.Max(0, point.DistanceTo(_center) - _radius);
+	private double Distance(Vector3 point) => Mathf.Max(0, point.DistanceTo(_center) - _radius);
 
-	private void UpdateCollider(float dist)
+	private void UpdateCollider(double dist)
 	{
 		if (dist < ColliderRange)
 		{

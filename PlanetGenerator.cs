@@ -3,15 +3,13 @@ using System.Collections.Concurrent;
 
 public partial class PlanetGenerator : StaticBody3D
 {
-	public const float Radius = 1.0f;
-	public const float Bumpiness = 0.08f;
+	public const double Radius = 6371000.0;
 	public const int GridQuads = 32;
 	public const int MaxDepth = 18;
 
 	private const int UploadsPerFrame = 4;
 	private const int ShapesPerFrame = 2;
-
-	private static readonly FastNoiseLite Noise = new() { Frequency = 10.5f, FractalType = FastNoiseLite.FractalTypeEnum.None };
+	private const float SpawnClearance = 5f;
 
 	public readonly ConcurrentQueue<QuadNode> Built = new();
 	public readonly ConcurrentQueue<QuadNode> BuiltShapes = new();
@@ -21,8 +19,13 @@ public partial class PlanetGenerator : StaticBody3D
 
 	public override void _Ready()
 	{
-		GetParent<Planet>().SetRadius(Radius);
+		var planet = GetParent<Planet>();
+		planet.SetRadius(Radius);
 		_player = (Player) GetTree().Root.FindChild("Player", true, false);
+
+		// put the ground under the player's start position
+		double ground = Radius + TerrainGenerator.Sample(Vector3.Back).Height;
+		planet.Position = _player.Position + Vector3.Forward * (ground + SpawnClearance);
 
 		for (int face = 0; face < _roots.Length; face++)
 		{
@@ -52,10 +55,5 @@ public partial class PlanetGenerator : StaticBody3D
 		{
 			root.Update(local, player, true);
 		}
-	}
-
-	public static float Height(Vector3 dir)
-	{
-		return Noise.GetNoise3Dv(dir) * Bumpiness;
 	}
 }

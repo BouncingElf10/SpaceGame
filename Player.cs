@@ -7,6 +7,7 @@ public partial class Player : CharacterBody3D
 	public const float AtmosphereDrag = 4f;
 	public const float MovementSpeed = 10f;
 	public const float SpeedPerAltitude = 0.02f;
+	public const float SpeedUpMultiplier = 200f;
 	public const float TurnSpeed = 1f;
 	public const float MouseSensitivity = 0.0003f;
 	public const float TurnResponse = 8f;
@@ -61,7 +62,7 @@ public partial class Player : CharacterBody3D
 
 		RotateObjectLocal(Vector3.Right, _turn.X * dt);
 		RotateObjectLocal(Vector3.Back, _turn.Z * dt);
-		float atmosphere = planet.GetAtmosphereEffect(Position);
+		double atmosphere = planet.GetAtmosphereEffect(Position);
 		Rotate(Basis.Y.Lerp(planet.GetUp(Position), atmosphere).Normalized(), _turn.Y * dt);
 		
 		Basis = Basis.Orthonormalized();
@@ -73,21 +74,27 @@ public partial class Player : CharacterBody3D
 			Input.GetAxis("move_forward", "move_back")
 		);
 
-		float speed = MovementSpeed * (1f + Mathf.Max(planet.GetAltitude(Position), 0f) * SpeedPerAltitude);
-		Velocity = Velocity * Drag * (1f - atmosphere * AtmosphereDrag * dt) + Basis * thrust.LimitLength() * speed * (float) delta + planet.GetGravityVector(Position) * dt;
+		double speed = MovementSpeed * (1f + Mathf.Max(planet.GetAltitude(Position), 0f) * SpeedPerAltitude);
+		if (Input.IsActionPressed("speed_up"))
+		{
+			speed *= SpeedUpMultiplier;
+		}
+
+		Velocity = Velocity * Drag * (1f - atmosphere * AtmosphereDrag * dt) +
+		           Basis * thrust.LimitLength() * speed * (float)delta + planet.GetGravityVector(Position) * dt;
 		MoveAndSlide();
 	}
 
 	private Planet GetClosestPlanet(Array<Node> children)
 	{
 		Planet closest = null;
-		float closestDist = float.MaxValue;
+		double closestDist = double.MaxValue;
 
 		foreach (Node child in children)
 		{
 			if (child is Planet planet)
 			{
-				float distance = planet.GlobalPosition.DistanceSquaredTo(GlobalPosition);
+				double distance = planet.GlobalPosition.DistanceSquaredTo(GlobalPosition);
 				if (distance < closestDist)
 				{
 					closestDist = distance;
